@@ -61,6 +61,9 @@
       transition: all 0.15s;
       white-space: nowrap;
     }
+    .follow-link { flex: 1; align-self: center; color: var(--purple); font-size: 11px; font-weight: 600; text-align: center; padding: 8px 4px; white-space: nowrap; text-decoration: none; }
+    .follow-link:hover, .follow-link:focus-visible { text-decoration: underline; }
+    @media (max-width: 310px) { .tabs { flex-wrap: wrap; } }
     .tab:hover { color: var(--text); }
     .tab.active { color: var(--purple); border-bottom-color: var(--purple); }
 
@@ -711,6 +714,7 @@
   <div class="tab" data-tab="embeds">Embeds</div>
   <div class="tab" data-tab="circuits">Circuits</div>
   <div class="tab" data-tab="tools">Tools</div>
+  <a class="follow-link" href="./follow.html" title="Sync Orbit teaching notes with your Miro view">Follow</a>
   <button class="theme-toggle" id="theme-toggle" title="Toggle light/dark theme">🌙</button>
 </div>
 
