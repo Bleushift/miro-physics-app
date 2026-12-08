@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Follow Miro</title>
+  <script src="https://miro.com/app/static/sdk/v2/miro.js"></script>
+  <!-- window.PP_FOLLOW = { url, key }: Supabase URL and publishable key. Written by `npm run config`, gitignored. -->
+  <script src="follow-config.js"></script>
+  <style>
+    body { font: 13px/1.4 system-ui, sans-serif; margin: 0; padding: 12px; color: #1F2238; }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    a.back { font-size: 11px; color: #8C2B2F; }
+    .card { border: 1px solid #E4DED3; border-radius: 8px; padding: 10px; margin: 10px 0; background: #FBFAF7; }
+    .big { font-size: 16px; font-weight: 700; }
+    .muted { color: #6B6878; font-size: 11px; }
+    .on { color: #1d7a3a; } .off { color: #8C2B2F; }
+    label { display: block; font-size: 11px; margin: 6px 0 2px; }
+    input, select { width: 100%; box-sizing: border-box; padding: 5px; font: inherit; }
+    button { margin-top: 8px; padding: 6px 10px; font: inherit; border: 1px solid #1F2238; background: #1F2238; color: #fff; border-radius: 6px; cursor: pointer; }
+    button.ghost { background: #fff; color: #1F2238; }
+    ul { padding-left: 16px; margin: 6px 0; } li { margin: 2px 0; }
+    li button { margin: 0 0 0 6px; padding: 0 6px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <a class="back" href="panel.html">← Tools</a>
+  <h1>Follow Miro</h1>
+  <div class="muted">Keep this panel open. As you move to an island, the Orbit teacher notes (with "Follow Miro" ticked) scroll to it.</div>
+
+  <div class="card">
+    <div id="conn" class="muted">Connecting…</div>
+    <div class="big" id="island">No island yet</div>
+    <div class="muted" id="detail"></div>
+  </div>
+
+  <div class="card" id="marks-card">
+    <b>Mark islands</b>
+    <div class="muted" id="marks-why"></div>
+    <label for="mark-index">Island number</label>
+    <select id="mark-index"></select>
+    <label for="mark-title">Name (optional)</label>
+    <input id="mark-title" placeholder="e.g. Decay and activity" />
+    <button id="mark">Mark this view as the island</button>
+    <ul id="marks"></ul>
+    <button class="ghost" id="resend">Send current island again</button>
+  </div>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.98.0/+esm';
+import { islandsFromFrames, pickIsland, settler } from './follow-core.js';
+
+const $ = (id) => document.getElementById(id);
+const POLL_MS = 500, SETTLE_MS = 800, FRAMES_MS = 10000;
+
+
+const cfg = window.PP_FOLLOW;
+if (!cfg?.url || !cfg?.key) { $('conn').textContent = 'Follow is missing its connection settings.'; throw new Error('no config'); }
+
+let boardId;
+try {
+  boardId = (await window.miro.board.getInfo()).id;
+} catch {
+  $('conn').textContent = 'Open Follow from Physics Pathway Tools inside a Miro board.';
+  throw new Error('Miro board unavailable');
+}
+const marksKey = `pp-follow-marks:${boardId}`;
+let marks = JSON.parse(localStorage.getItem(marksKey) || '[]');
+let islands = [];
+let current = null;           // last island broadcast
+let lastCentre = null;
+
+const supabase = createClient(cfg.url, cfg.key);
+const channel = supabase.channel(`miro-follow:${boardId}`, { config: { broadcast: { self: false } } });
+channel
+  .on('broadcast', { event: 'hello' }, () => { if (current) send(current); })   // a notes page just turned Follow on
+  .subscribe((status) => {
+    $('conn').innerHTML = status === 'SUBSCRIBED'
+      ? `<span class="on">● Live</span> on board ${boardId}` : `<span class="off">● ${status}</span>`;
+    if (status === 'SUBSCRIBED') start().catch(showError);   // nothing is sent before the channel is joined
+  });
+
+function send(island) {
+  const payload = { board_id: boardId, lesson: null, island_index: island.index, island_title: island.title, ts: Date.now() };
+  channel.send({ type: 'broadcast', event: 'island', payload });
+  $('island').textContent = `Island ${island.index}${island.title ? ` · ${island.title}` : ''}`;
+  $('detail').textContent = `Sent ${new Date(payload.ts).toLocaleTimeString()} (from ${island.source === 'frame' ? 'a frame' : 'your marks'})`;
+}
+
+async function loadFrames() {
+  islands = islandsFromFrames(await window.miro.board.get({ type: 'frame' }));
+  $('marks-why').textContent = islands.length
+    ? `This board has ${islands.length} frames, so frames decide the island. Marks are ignored.`
+    : 'This board has no frames. Go to each island once, pick its number and press Mark. The nearest mark wins. Marks stay in this browser only; nothing is written to the board.';
+}
+
+const settle = settler(SETTLE_MS);
+async function tick() {
+  const v = await window.miro.board.viewport.get();
+  lastCentre = { x: v.x + v.width / 2, y: v.y + v.height / 2 };
+  const found = settle(pickIsland(lastCentre, islands, marks), Date.now());
+  if (found) { current = found; send(found); }
+}
+
+function renderMarks() {
+  localStorage.setItem(marksKey, JSON.stringify(marks));
+  $('marks').innerHTML = '';
+  for (const m of [...marks].sort((a, b) => a.index - b.index)) {
+    const li = document.createElement('li');
+    li.textContent = `${m.index}${m.title ? ` · ${m.title}` : ''}`;
+    const del = document.createElement('button'); del.className = 'ghost'; del.textContent = '×';
+    del.onclick = () => { marks = marks.filter((x) => x !== m); renderMarks(); };
+    li.append(del); $('marks').append(li);
+  }
+}
+
+for (let i = 1; i <= 15; i++) $('mark-index').add(new Option(`Island ${i}`, i));
+$('mark').onclick = () => {
+  if (!lastCentre) return;
+  const index = Number($('mark-index').value);
+  marks = marks.filter((m) => m.index !== index).concat({ index, title: $('mark-title').value.trim(), ...lastCentre });
+  $('mark-title').value = '';
+  $('mark-index').value = String(Math.min(index + 1, 15));
+  renderMarks();
+};
+$('resend').onclick = () => current && send(current);
+
+renderMarks();
+function showError(error) {
+  $('detail').textContent = String(error);
+}
+
+let started = false;
+async function start() {
+  if (started) { if (current) send(current); return; }   // rejoined after a drop: say where we are
+  started = true;
+  try { await loadFrames(); } catch (error) { showError(error); }
+  setInterval(() => loadFrames().catch(showError), FRAMES_MS);
+  setInterval(() => tick().catch(showError), POLL_MS);
+}
+
+</script>
+</body>
+</html>
