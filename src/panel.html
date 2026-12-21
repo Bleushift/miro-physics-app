@@ -4679,7 +4679,7 @@ window.addEventListener('load', init);
   const info = await board.getInfo()
   if (await digest(info.id) !== '193d1dd84ede663a5c2c767bd01812e299fd8a12ba91cbcea9216a4b4f1ce242') return
   const block = document.createElement('div')
-  block.innerHTML = '<label>Editable lesson</label><input type="file" accept=".json" style="max-width:100%"><button class="btn btn-ghost btn-full">Convert lesson artwork</button><p role="status" style="font-size:12px;margin:10px 0 18px;overflow-wrap:anywhere">Choose the file for the original foreground.</p>'
+  block.innerHTML = '<label>Editable lesson</label><input type="file" accept=".json" style="max-width:100%"><button class="btn btn-ghost btn-full">Build editable lesson</button><p role="status" style="font-size:12px;margin:10px 0 18px;overflow-wrap:anywhere">Choose the file for the original foreground.</p>'
   document.querySelector('#page-tools .scroll').prepend(block)
   const action = block.querySelector('button')
   const status = block.querySelector('p')
@@ -4711,8 +4711,8 @@ window.addEventListener('load', init);
         }
       }
       await each(parts.filter(o=>o.fill), async o=>{
-        const shape = track(await board.createShape({...coords(o),height:o.h*scale,shape:o.radius>=8?'round_rectangle':'rectangle',
-          style:{fillColor:o.fill,fillOpacity:1,borderColor:o.stroke||o.fill,borderOpacity:o.stroke?1:0,borderWidth:Math.max(1,Math.round((o.weight||1)*scale))}}))
+        const shape = track(await board.createShape({...coords(o),width:Math.max(8,o.w*scale),height:Math.max(8,o.h*scale),shape:o.radius>=8?'round_rectangle':'rectangle',
+          style:{fillColor:o.fill,fillOpacity:o.h===1?0.33:1,borderColor:o.stroke||o.fill,borderOpacity:o.stroke?1:0,borderWidth:Math.max(1,Math.round((o.weight||1)*scale))}}))
         boxes.set(o.id,shape)
       })
       stage='Connectors'
@@ -4727,7 +4727,7 @@ window.addEventListener('load', init);
           style:{fontFamily:o.serif?'times_new_roman':'arial',fontSize:Math.round(o.size*scale*.93),color:o.ink,textAlign:o.center?'center':'left'}}))
       })
       await each(parts.filter(o=>o.url),async o=>{
-        const image=track(await board.createImage({...coords(o),url:o.url,title:o.tex?'LaTeX equation':o.title}))
+        const image=track(await board.createImage({...coords(o),width:Math.max(8,o.w*scale),url:o.url,title:o.tex?'LaTeX equation':o.title}))
         if (o.tex) {
           await image.setMetadata('pp-latex',{latex:o.tex,colour:o.ink,lesson:true})
           const check=await (await board.getById(image.id)).getMetadata('pp-latex')
