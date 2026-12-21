@@ -3005,7 +3005,34 @@ async function handlePlace(updating = false) {
 
     if (updating && editingItemId) {
       const old = await miro.board.getById(editingItemId);
-      await placeOnBoard(pngUrl, latex, selectedColour, editingItemId, old.x, old.y);
+      const meta = await old.getMetadata('pp-latex');
+      if (meta?.lesson) {
+        // Preserve lesson geometry and the original until the updated source is stored.
+        const picture = new Image();
+        picture.src = pngUrl;
+        await picture.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = picture.width;
+        canvas.height = picture.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(picture,0,0);
+        const pixels = ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        let left=canvas.width, top=canvas.height, right=0, bottom=0;
+        for (let j=3; j<pixels.length; j+=4) if (pixels[j]>10) {
+          const index=(j-3)/4, x=index%canvas.width, y=Math.floor(index/canvas.width);
+          left=Math.min(left,x); top=Math.min(top,y); right=Math.max(right,x); bottom=Math.max(bottom,y);
+        }
+        if (left>right) throw Error('Empty equation');
+        canvas.width=right-left+9; canvas.height=bottom-top+9;
+        ctx.drawImage(picture,4-left,4-top);
+        const fresh = await miro.board.createImage({url:canvas.toDataURL(),title:'LaTeX equation',x:old.x,y:old.y,width:old.width});
+        try {
+          await fresh.setMetadata('pp-latex',{latex,colour:selectedColour,lesson:true});
+          await miro.board.remove(old);
+        } catch (e) { await miro.board.remove(fresh); throw e; }
+      } else {
+        await placeOnBoard(pngUrl, latex, selectedColour, editingItemId, old.x, old.y);
+      }
       cancelEdit();
     } else {
       await placeOnBoard(pngUrl, latex, selectedColour);
@@ -4640,6 +4667,85 @@ async function init() {
 }
 
 window.addEventListener('load', init);
+</script>
+<script>
+// Load one reviewed local file. Neither the lesson nor the board URL is hosted here.
+(async function installLessonImport() {
+  const board = miro.board
+  async function digest(value) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('')
+  }
+  const info = await board.getInfo()
+  if (await digest(info.id) !== '193d1dd84ede663a5c2c767bd01812e299fd8a12ba91cbcea9216a4b4f1ce242') return
+  const block = document.createElement('div')
+  block.innerHTML = '<label>Editable lesson</label><input type="file" accept=".json" style="max-width:100%"><button class="btn btn-ghost btn-full">Convert selected lesson</button><p role="status" style="font-size:12px;margin:10px 0 18px;overflow-wrap:anywhere">Select the lesson artwork, then choose its local file.</p>'
+  document.querySelector('#page-tools .scroll').prepend(block)
+  const action = block.querySelector('button')
+  const status = block.querySelector('p')
+  const esc = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')
+  action.onclick = async () => {
+    action.disabled = true
+    const created = [], boxes = new Map()
+    let finished = false, stage = 'Preparing'
+    try {
+      const file = block.querySelector('input').files[0]
+      if (!file || file.size > 5000000) throw Error('Choose the reviewed lesson JSON.')
+      const raw = await file.text()
+      if (await digest(raw) !== '223591cf1e3b2889a44185d579b16d298e938ef69dff58e70bffdd8307499608') throw Error('Unrecognised lesson file.')
+      const model = JSON.parse(raw)
+      const sel = await board.getSelection()
+      const old = sel[0]
+      if (info.id !== model.board || sel.length !== 1 || old.type !== 'image' || !['12AO-L17.png','ink.png'].includes(old.title) || Math.abs(old.width/old.height-4000/3830)>.002) throw Error('Select just the original lesson image.')
+      const scale = old.width / 4000
+      const coords = o => ({x:old.x+(o.x+o.w/2-2000)*scale,y:old.y+(o.y+o.h/2-1915)*scale,width:o.w*scale})
+      const parts = model.objects
+      const track = item => {created.push(item);return item}
+      const each = async (list, fn) => {
+        for (const o of list) {
+          stage = o.id
+          status.textContent = 'Building '+(created.length+1)+' / '+(parts.length+model.links.length)
+          await fn(o)
+        }
+      }
+      await each(parts.filter(o=>o.fill), async o=>{
+        const shape = track(await board.createShape({...coords(o),height:o.h*scale,shape:o.radius>=8?'round_rectangle':'rectangle',
+          style:{fillColor:o.fill,fillOpacity:1,borderColor:o.stroke||o.fill,borderOpacity:o.stroke?1:0,borderWidth:Math.max(1,Math.round((o.weight||1)*scale))}}))
+        boxes.set(o.id,shape)
+      })
+      stage='Connectors'
+      for (const [from,to,startSnapTo,endSnapTo] of model.links) {
+        track(await board.createConnector({start:{item:boxes.get(from).id,snapTo:startSnapTo},end:{item:boxes.get(to).id,snapTo:endSnapTo},shape:'straight',style:{strokeColor:'#80968e',strokeWidth:3,strokeStyle:'dashed',startStrokeCap:'none',endStrokeCap:'none'}}))
+      }
+      await each(parts.filter(o=>o.text),async o=>{
+        const pos=coords(o), width=Math.max(pos.width*1.13,40)
+        if (!o.center) pos.x+=(width-pos.width)/2
+        const content=esc(o.text)
+        track(await board.createText({...pos,width,content:o.bold?'<strong>'+content+'</strong>':content,
+          style:{fontFamily:o.serif?'times_new_roman':'arial',fontSize:Math.round(o.size*scale*.93),color:o.ink,textAlign:o.center?'center':'left'}}))
+      })
+      await each(parts.filter(o=>o.url),async o=>{
+        const image=track(await board.createImage({...coords(o),url:o.url,title:o.tex?'LaTeX equation':o.title}))
+        if (o.tex) {
+          await image.setMetadata('pp-latex',{latex:o.tex,colour:o.ink,lesson:true})
+          const check=await (await board.getById(image.id)).getMetadata('pp-latex')
+          if (check?.latex!==o.tex) throw Error('Missing equation source')
+        }
+      })
+      stage='Checking original'
+      const check=await board.getById(old.id)
+      if(check.title!==old.title||check.width!==old.width||check.x!==old.x||check.y!==old.y) throw Error('Original moved')
+      await board.remove(check)
+      finished=true
+      status.textContent='Converted '+created.length+' objects. Verified '+parts.filter(o=>o.tex).length+' equation sources.'
+    } catch(err) {
+      let remaining=0
+      for(const item of created.reverse()) try{await board.remove(item)}catch{remaining++}
+      status.textContent=stage+' · '+err.message+(remaining?' · Check '+remaining+' new items.':'')
+    } finally {action.disabled=finished}
+  }
+})().catch(err=>console.warn('Lesson import unavailable',err.message))
+
 </script>
 </body>
 </html>
