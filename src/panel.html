@@ -4669,85 +4669,124 @@ async function init() {
 window.addEventListener('load', init);
 </script>
 <script>
-// Load one reviewed local file. Neither the lesson nor the board URL is hosted here.
-(async function installLessonImport() {
-  const board = miro.board
-  async function digest(value) {
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('')
+(async function teachingPath(){
+ const b=miro.board, info=await b.getInfo()
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(info.id))),x=>x.toString(16).padStart(2,'0')).join('')
+ if(hash!=='193d1dd84ede663a5c2c767bd01812e299fd8a12ba91cbcea9216a4b4f1ce242')return
+ const ui=document.createElement('div')
+ ui.innerHTML='<label>Teaching path</label><button class="btn btn-ghost btn-full" id="arrange">Arrange teaching stops</button><div id="walk" hidden><select style="width:100%;padding:7px;margin:6px 0"></select><div style="display:flex;gap:6px"><button class="btn btn-ghost" id="back">Back</button><button class="btn btn-primary" id="next">Next</button></div><button class="btn btn-ghost btn-full" id="show">Reveal this card</button><button class="btn btn-ghost btn-full" id="reset">Cover answers and restart</button></div><p role="status" style="margin:8px 0 16px;font-size:12px;overflow-wrap:anywhere">Checking current layout…</p>'
+ document.querySelector('#page-tools .scroll').prepend(ui)
+ const q=s=>ui.querySelector(s),say=s=>q('p').textContent=s
+ const names=['Opening','Starter','Question','Definition','Equation and terms','Meaning and comparison','Circuit','Graph','Application']
+ const stops=['bg1','starter','start','bg36','bg50','bg65','cell','plot','divider']
+ const pairs=[['bg22','starter','bottom','top'],['starter','start','left','right'],['start','bg36','top','bottom'],['bg36','bg50','top','bottom'],['bg50','bg65','right','left'],['bg65','cell','right','left'],['cell','plot','bottom','top'],['plot','divider','bottom','top']]
+ const shapes=await b.get({type:'shape'})
+ const banner=shapes.find(t=>Math.abs(t.width-1200)<4&&Math.abs(t.height-278)<4)
+ if(!banner){say('Cannot identify opening card.');return}
+ const key='pp-route-v1'
+ let state=await banner.getMetadata(key)
+ let step=0
+ const pt=(x,y)=>({x:banner.x+x-2000,y:banner.y+y-1915})
+ const get=async id=>{if(!id)return null;try{return await b.getById(id)}catch{return null}}
+ const store=()=>banner.setMetadata(key,state)
+ const go=async n=>{
+  step=n;q('select').value=String(n);q('#back').disabled=n===0;q('#next').disabled=n===8
+  const target=await get(state.ids[n])
+  if(!target)throw Error('Card unavailable.')
+  const focus=n===0?[target,await get(state.date),await get(state.mission),await get(state.chat)]:n===5?[target,await get(state.example)]:[target]
+  await b.viewport.zoomTo(focus.filter(Boolean))
+  const covered=await get(state.covers[n])
+  q('#show').hidden=!covered
+  say(covered?'Answer covered. Reveal when ready.':'Step '+(n+1)+' of 9')
+ }
+ const cover=async(n,created)=>{
+  if(await get(state.covers[n]))return
+  const a=await get(state.ids[n]), label=['Definition','Equation','Example'][n-3]
+  const box=await b.createShape({shape:'rectangle',content:'<p><strong>'+label+'</strong></p>',x:a.x,y:n===5?pt(2000,201).y:a.y,width:n===5?900:a.width-22,height:n===5?195:a.height-22,style:{fillColor:'#edf2f4',fillOpacity:1,borderOpacity:0,borderWidth:1,color:'#243c56',fontSize:26,fontFamily:'arial',textAlign:'center',textAlignVertical:'middle'}})
+  created.push(box)
+  await box.setMetadata('pp-reveal',{type:'pp-reveal',label,colour:'#edf2f4',createdAt:Date.now(),route:true})
+  state.covers[n]=box.id
+ }
+ const protect=async list=>{for(const n of [3,4,5])await cover(n,list)}
+ const show=async()=>{
+  const box=await get(state.covers[step])
+  if(box&&(await box.getMetadata('pp-reveal'))?.route)await b.remove(box)
+  delete state.covers[step];await store();q('#show').hidden=true;say('Revealed')
+ }
+ const walk=()=>{q('#arrange').hidden=true;q('#arrange').style.display='none';q('#walk').hidden=false;q('#show').style.display=q('#show').hidden?'none':'';q('#back').disabled=true;say('Choose a stop or press Next.')}
+ const busy=fn=>async()=>{if(ui.dataset.busy)return;ui.dataset.busy='yes';try{await fn()}catch(e){say(e.message)}finally{delete ui.dataset.busy;q('#show').style.display=q('#show').hidden?'none':''}}
+ names.forEach((name,i)=>q('select').add(new Option((i+1)+' · '+name,i)))
+ q('#show').hidden=true
+ q('select').onchange=busy(()=>go(+q('select').value))
+ q('#next').onclick=busy(()=>go(Math.min(8,step+1)))
+ q('#back').onclick=busy(()=>go(Math.max(0,step-1)))
+ q('#show').onclick=busy(show)
+ q('#reset').onclick=busy(async()=>{await protect([]);await store();await go(0)})
+ if(state?.ids){walk();return}
+ say('Ready to arrange the original editable board.')
+ q('#arrange').onclick=busy(async()=>{
+  if((await banner.getMetadata(key))?.ids)throw Error('Already arranged. Reopen this panel.')
+  const spec=[["type0","text",1999.99,1749.45,538.53,1999.99,1749.45,538.53,20,1,false,20],["bg1","shape",2000.0,1915.0,1200,2000.0,1915.0,1200,278,1,true,278],["bg2","shape",1999.99,1879.37,226.77,1999.99,1879.37,226.77,29.3,1,false,29.3],["type3","text",1999.99,1879.22,211.05,1999.99,1879.22,211.05,17,1,false,17],["type4","text",2000.0,1935.52,748.55,2000.0,1935.52,748.55,53,1,false,53],["type5","text",2000.0,1988.14,494.8,2000.0,1988.14,494.8,53,1,false,53],["bg6","shape",1700.0,2214.88,600,1700.0,2214.88,600,269.75,1,true,269.75],["bar7","shape",1700.0,2082.5,564,1700.0,2084.01,600,8,1,false,8],["bg8","shape",1506.52,2118.52,171.03,1506.52,2118.52,171.03,27.03,1,false,27.03],["type9","text",1516.07,2118.0,166.15,1516.07,2118.0,166.15,14,1,false,14],["type10","text",1585.49,2155.03,328.99,1585.49,2155.03,328.99,28,1,false,28],["type11","text",1746.14,2185.53,602.29,1746.14,2185.53,602.29,17,1,false,17],["type13","text",1481.68,2208.25,73.36,1481.68,2208.25,73.36,17,1,false,17],["type15","text",1751.23,2241.97,612.46,1751.23,2241.97,612.46,17,1,false,17],["type17","text",1507.31,2264.69,124.62,1507.31,2264.69,124.62,17,1,false,17],["type19","text",1746.71,2298.41,603.42,1746.71,2298.41,603.42,17,1,false,17],["bg22","shape",2192.0,2214.88,330,2192.0,2214.88,330,269.75,1,true,269.75],["bar23","shape",2192.0,2082.5,294,2192.0,2084.01,330,8,1,false,8],["bg24","shape",2106.34,2114.52,124.69,2106.34,2114.52,124.69,27.03,1,false,27.03],["type25","text",2112.89,2114.0,113.78,2112.89,2114.0,113.78,14,1,false,14],["zoom","text",2210.11,2209.53,332.22,2210.11,2209.53,332.22,145,1,false,145],["bg26","shape",2492.0,2214.88,216,2492.0,2214.88,216,269.75,1,true,269.75],["bar27","shape",2492.0,2082.5,180,2492.0,2084.01,216,8,1,false,8],["bg28","shape",2492.0,2118.52,101.34,2492.0,2118.52,101.34,27.03,1,false,27.03],["type29","text",2497.03,2118.0,87.4,2497.03,2118.0,87.4,14,1,false,14],["type30","text",2500.34,2316.53,145.05,2500.34,2316.53,145.05,17,1,false,17],["starter","shape",2000.0,3140.0,1200,2000.0,3140.0,1200,1260,1,true,1260],["type31","text",2000.0,2559.0,442.32,2000.0,2559.0,442.32,36,1,false,36],["bg32","shape",2000.0,3173.66,840,2000.0,3173.66,840,1151.66,1,true,1151.66],["start","shape",660.0,1714.45,1200,535,3140,1000,660,1,true,1048.89],["bg33","shape",660.0,1250.0,318.22,535.0,2885.0,318.22,48,1,false,48],["type34","text",660.0,1250.0,287.27,535.0,2885.0,287.27,28,1,false,28],["type35","text",659.99,1313.0,808.14,534.99,2948.0,808.14,48,1,false,48],["bg36","shape",370.0,1531.58,460,535.0,1860.13,759.0,408.01,1.65,true,247.28],["bar37","shape",142.5,1531.58,8,159.5,1860.13,8,408.01,1.65,false,215.28],["bg38","shape",244.45,1446.45,144.89,327.83,1719.67,239.07,44.6,1.65,false,27.03],["type39","text",252.3,1445.94,136.61,340.8,1718.82,225.4,23.1,1.65,false,14],["type40","text",343.89,1485.97,343.78,491.92,1784.87,567.24,46.2,1.65,false,28],["type41","text",385.57,1526.47,427.14,560.69,1851.7,704.78,37.95,1.65,false,23],["type42","text",385.57,1556.28,427.14,560.69,1900.89,704.78,37.95,1.65,false,23],["type47","text",385.57,1586.09,427.14,560.69,1950.08,704.78,37.95,1.65,false,23],["type49","text",397.34,1615.91,450.68,580.11,1999.27,743.62,37.95,1.65,false,23],["bg50","shape",935.59,1531.58,488.81,535.15,555.12,782.1,526.15,1.6,true,328.84],["bar51","shape",693.69,1531.58,8,148.1,555.12,8,526.15,1.6,false,296.84],["bg52","shape",770.41,1405.67,94.45,270.86,353.67,151.12,43.25,1.6,false,27.03],["type53","text",774.99,1405.16,79.61,278.19,352.85,127.38,22.4,1.6,false,14],["type54","text",842.34,1528.38,162.3,385.94,550.0,259.67,30.4,1.6,false,19],["type55","text",889.34,1557.5,256.3,461.14,596.6,410.08,30.4,1.6,false,19],["type56","text",909.1,1586.62,295.83,492.76,643.2,473.33,30.4,1.6,false,19],["bg57","shape",830.25,1613.77,214.12,366.6,686.62,342.6,43.25,1.6,false,27.03],["type58","text",842.61,1613.25,214.84,386.37,685.8,343.75,22.4,1.6,false,14],["type59","text",810.11,1659.78,173.84,334.37,760.25,278.15,27.2,1.6,false,17],["type60","text",432.29,1742.5,56.59,1663.0,174.1,83.75,39.96,1.48,false,27],["type61","text",619.1,1742.5,158.2,1939.47,174.1,234.14,39.96,1.48,false,27],["type63","text",815.78,1742.0,115.56,2230.55,173.36,171.03,38.48,1.48,false,26],["type64","text",937.0,1742.0,40,2409.96,173.36,59.2,38.48,1.48,false,26],["bg65","shape",660.0,2010.1,815,2000.58,555.12,937.25,434.21,1.15,true,377.58],["bar66","shape",660.0,1823.81,779,2000.58,342.01,937.25,8,1.15,false,8],["bg67","shape",334.0,1863.83,109,1625.67,386.9,125.35,31.09,1.15,false,27.03],["type68","text",339.52,1863.31,96.05,1632.03,386.31,110.46,16.1,1.15,false,14],["type69","text",346.06,1903.34,133.13,1639.55,432.35,153.1,32.2,1.15,false,28],["type70","text",596.84,1941.34,634.67,1927.94,476.05,729.87,23.0,1.15,false,20],["rule71","shape",660.0,2005.39,761,2000.58,549.7,875.15,9.2,1.15,false,8],["rule72","shape",660.0,2046.39,761,2000.58,596.85,875.15,9.2,1.15,false,8],["rule73","shape",660.0,2087.39,761,2000.58,644.0,875.15,9.2,1.15,false,8],["rule74","shape",660.0,2128.39,761,2000.58,691.15,875.15,9.2,1.15,false,8],["rule75","shape",660.0,2169.39,761,2000.58,738.3,875.15,9.2,1.15,false,8],["cell","shape",660.0,578.0,1200,3420.0,555.0,1200,986,1,true,986],["bg76","shape",205.07,143.5,218.14,2965.07,120.5,218.14,45,1,false,45],["type77","text",205.07,143.5,174.18,2965.07,120.5,174.18,25,1,false,25],["type78","text",531.15,142.73,390.03,3291.15,119.73,390.03,32,1,false,32],["type79","text",855.34,142.73,230.68,3615.34,119.73,230.68,32,1,false,32],["bg80","shape",361.08,485.33,530.16,3121.08,462.33,530.16,466.44,1,true,466.44],["bg81","shape",204.66,290.62,163.33,2964.66,267.62,163.33,27.03,1,false,27.03],["type82","text",213.72,290.11,157.44,2973.72,267.11,157.44,14,1,false,14],["type83","text",287.13,681.92,63.02,3047.13,658.92,63.02,19,1,false,19],["type84","text",426.94,681.92,75.82,3186.94,658.92,75.82,19,1,false,19],["type85","text",479.12,681.92,40,3239.12,658.92,40,19,1,false,19],["bg86","shape",958.91,485.34,530.17,3718.91,462.34,530.17,578.67,1,true,578.67],["bar87","shape",958.91,198.5,494.17,3718.91,177.0,530.17,8,1,false,8],["bg88","shape",816.51,238.52,191.36,3576.51,215.52,191.36,27.03,1,false,27.03],["type89","text",827.39,238.0,189.12,3587.39,215.0,189.12,14,1,false,14],["type90","text",788.24,278.03,134.82,3548.24,255.03,134.82,28,1,false,28],["type91","text",787.52,316.03,133.39,3547.52,293.03,133.39,20,1,false,20],["type92","text",996.98,316.03,215.95,3756.98,293.03,215.95,20,1,false,20],["type93","text",1158.0,316.03,40,3918.0,293.03,40,20,1,false,20],["type94","text",790.38,341.58,139.1,3550.38,318.58,139.1,20,1,false,20],["type95","text",1045.89,341.58,309.78,3805.89,318.58,309.78,20,1,false,20],["type96","text",848.41,367.12,255.17,3608.41,344.12,255.17,20,1,false,20],["rule97","shape",958.91,431.17,476.17,3718.91,408.17,476.17,8,1,false,8],["rule98","shape",958.91,472.17,476.17,3718.91,449.17,476.17,8,1,false,8],["rule99","shape",958.91,513.17,476.17,3718.91,490.17,476.17,8,1,false,8],["rule100","shape",958.91,554.17,476.17,3718.91,531.17,476.17,8,1,false,8],["rule101","shape",958.91,595.17,476.17,3718.91,572.17,476.17,8,1,false,8],["rule102","shape",958.91,636.17,476.17,3718.91,613.17,476.17,8,1,false,8],["rule103","shape",958.91,677.17,476.17,3718.91,654.17,476.17,8,1,false,8],["rule104","shape",958.91,718.17,476.17,3718.91,695.17,476.17,8,1,false,8],["type105","text",484.23,824.17,724.45,3244.23,801.17,724.45,35,1,false,35],["plot","shape",2000.0,578.0,1200,3420.0,1860.0,1200,986,1,true,986],["bg106","shape",1547.91,143.5,223.83,2967.91,1425.5,223.83,45,1,false,45],["type107","text",1547.91,143.5,180.61,2967.91,1425.5,180.61,25,1,false,25],["type108","text",2113.25,142.81,862.84,3533.25,1424.81,862.84,32,1,false,32],["bg109","shape",1725.18,452.73,578.36,3145.18,1734.73,578.36,513.47,1,true,513.47],["bg110","shape",1643.01,234.52,360.02,3063.01,1516.52,360.02,27.03,1,false,27.03],["type111","text",1664.85,234.0,379.7,3084.85,1516.0,379.7,14,1,false,14],["type112","text",1745.68,646.38,565.35,3165.68,1928.38,565.35,20,1,false,20],["type113","text",1550.05,671.92,174.11,2970.05,1953.92,174.11,20,1,false,20],["bg114","shape",2323.01,485.34,481.95,3743.01,1767.34,481.95,578.67,1,true,578.67],["bar115","shape",2323.01,198.5,445.95,3743.01,1482.0,481.95,8,1,false,8],["bg116","shape",2163.53,238.52,109,3583.53,1520.52,109,27.03,1,false,27.03],["type117","text",2169.06,238.0,96.05,3589.06,1520.0,96.05,14,1,false,14],["type118","text",2173.17,278.03,128.27,3593.17,1560.03,128.27,28,1,false,28],["type119","text",2303.51,316.03,388.95,3723.51,1598.03,388.95,20,1,false,20],["type120","text",2332.9,341.58,447.74,3752.9,1623.58,447.74,20,1,false,20],["type121","text",2129.95,367.12,41.85,3549.95,1649.12,41.85,20,1,false,20],["rule122","shape",2323.01,431.17,427.95,3743.01,1713.17,427.95,8,1,false,8],["rule123","shape",2323.01,472.17,427.95,3743.01,1754.17,427.95,8,1,false,8],["rule124","shape",2323.01,513.17,427.95,3743.01,1795.17,427.95,8,1,false,8],["rule125","shape",2323.01,554.17,427.95,3743.01,1836.17,427.95,8,1,false,8],["rule126","shape",2323.01,595.17,427.95,3743.01,1877.17,427.95,8,1,false,8],["rule127","shape",2323.01,636.17,427.95,3743.01,1918.17,427.95,8,1,false,8],["rule128","shape",2323.01,677.17,427.95,3743.01,1959.17,427.95,8,1,false,8],["rule129","shape",2323.01,718.17,427.95,3743.01,2000.17,427.95,8,1,false,8],["divider","shape",3340.0,578.0,1200,3420.0,3140.0,1200,986,1,true,986],["bg130","shape",2908.6,143.5,265.2,2988.6,2705.5,265.2,45,1,false,45],["type131","text",2908.6,143.5,227.36,2988.6,2705.5,227.36,25,1,false,25],["type132","text",3369.52,142.81,612.64,3449.52,2704.81,612.64,32,1,false,32],["bg133","shape",3041.08,553.11,530.16,3121.08,3115.11,530.16,478.41,1,true,478.41],["bg134","shape",2884.66,352.42,163.33,2964.66,2914.42,163.33,27.03,1,false,27.03],["type135","text",2893.72,351.91,157.44,2973.72,2913.91,157.44,14,1,false,14],["type136","text",3061.16,729.22,516.32,3141.16,3291.22,516.32,20,1,false,20],["type137","text",2838.61,754.77,71.23,2918.61,3316.77,71.23,20,1,false,20],["bg138","shape",3638.91,553.11,530.17,3718.91,3115.11,530.17,714.22,1,true,714.22],["bar139","shape",3638.91,198.5,494.17,3718.91,2762.0,530.17,8,1,false,8],["bg140","shape",3455.33,238.52,109,3535.33,2800.52,109,27.03,1,false,27.03],["type141","text",3460.85,238.0,96.05,3540.85,2800.0,96.05,14,1,false,14],["type142","text",3542.02,278.03,282.38,3622.02,2840.03,282.38,28,1,false,28],["type143","text",3581.75,316.03,361.85,3661.75,2878.03,361.85,20,1,false,20],["type144","text",3801.91,316.03,93.83,3881.91,2878.03,93.83,20,1,false,20],["type145","text",3457.35,341.58,113.05,3537.35,2903.58,113.05,20,1,false,20],["type146","text",3666.92,341.58,283.84,3746.92,2903.58,283.84,20,1,false,20],["rule147","shape",3638.91,405.62,476.17,3718.91,2967.62,476.17,8,1,false,8],["rule148","shape",3638.91,446.62,476.17,3718.91,3008.62,476.17,8,1,false,8],["rule149","shape",3638.91,487.62,476.17,3718.91,3049.62,476.17,8,1,false,8],["rule150","shape",3638.91,528.62,476.17,3718.91,3090.62,476.17,8,1,false,8],["rule151","shape",3638.91,569.62,476.17,3718.91,3131.62,476.17,8,1,false,8],["type152","text",3656.34,627.12,511.02,3736.34,3189.12,511.02,20,1,false,20],["type153","text",3587.98,652.67,374.29,3667.98,3214.67,374.29,20,1,false,20],["rule154","shape",3638.91,716.72,476.17,3718.91,3278.72,476.17,8,1,false,8],["rule155","shape",3638.91,757.72,476.17,3718.91,3319.72,476.17,8,1,false,8],["rule156","shape",3638.91,798.72,476.17,3718.91,3360.72,476.17,8,1,false,8],["rule157","shape",3638.91,839.72,476.17,3718.91,3401.72,476.17,8,1,false,8],["rule158","shape",3638.91,880.72,476.17,3718.91,3442.72,476.17,8,1,false,8],["fig0","image",2000.0,1831.72,50,2000.0,1831.72,50,50,1,false,50],["fig1","image",2492.0,2223.53,165,2492.0,2223.53,165,165,1,false,165],["fig2","image",2000.0,3173.66,786,2000.0,3173.66,786,1103.66,1,false,1103.66],["fig3","image",938.09,1467.53,70,539.15,452.65,112.0,93.9,1.6,false,58.69],["fig4","image",728.46,1531.02,8.77,203.74,554.24,14.03,16.28,1.6,false,10.17],["fig5","image",1118.27,1529.41,12.94,827.42,551.66,20.7,26.03,1.6,false,16.27],["fig6","image",731.43,1560.16,14.7,208.49,600.85,23.53,22.0,1.6,false,13.75],["fig7","image",1116.03,1558.55,8.47,823.85,598.27,13.55,20.2,1.6,false,12.62],["fig8","image",731.12,1588.3,14.09,208.0,645.88,22.55,28.55,1.6,false,17.84],["fig9","image",1117.36,1587.67,11.12,825.98,644.88,17.8,20.9,1.6,false,13.06],["fig10","image",910.03,1661.12,64.41,494.25,762.4,103.05,25.35,1.6,false,15.84],["fig11","image",497.45,1741.49,64.89,1759.42,172.61,96.04,28.1,1.48,false,18.98],["fig12","image",720.0,1741.09,56,2088.8,172.02,82.88,26.92,1.48,false,18.19],["fig13","image",892.5,1741.4,31,2344.1,172.47,45.88,27.82,1.48,false,18.8],["fig14","image",670.52,1776.69,138.39,2015.57,224.7,204.82,35.43,1.48,false,23.94],["fig15","image",695.09,143.07,68.17,3455.09,120.07,68.17,22.14,1,false,22.14],["fig16","image",361.08,482.28,476.16,3121.08,459.28,476.16,346.28,1,false,346.28],["fig17","image",335.21,683.02,45.95,3095.21,660.02,45.95,13.44,1,false,13.44],["fig18","image",860.34,316.12,48.67,3620.34,293.12,48.67,14.23,1,false,14.23],["fig19","image",1103.18,316.35,48.36,3863.18,293.35,48.36,14.7,1,false,14.7],["fig20","image",862.72,342.35,39.44,3622.72,319.35,39.44,14.7,1,false,14.7],["fig21","image",1725.18,443.7,524.36,3145.18,1725.7,524.36,381.34,1,false,381.34],["fig22","image",3041.08,544.08,476.16,3121.08,3106.08,476.16,346.28,1,false,346.28],["fig23","image",3723.56,316.35,49.12,3803.56,2878.35,49.12,14.7,1,false,14.7],["fig24","image",3509.16,342.2,20.33,3589.16,2904.2,20.33,16.41,1,false,16.41]], all=await b.get({type:['shape','text','image','connector']})
+  const objs={},used=new Set(),changes=[],created=[]
+  let stage='Checking',done=false
+  for(const [k,kind,x,y,w] of spec){
+   const p=pt(x,y)
+   const score=t=>Math.hypot(t.x-p.x,t.y-p.y)+Math.min(30,Math.abs(t.width-w)*.1)
+   const t=all.filter(t=>t.type===kind&&!used.has(t.id)).sort((a,b)=>score(a)-score(b))[0]
+   if(!t||score(t)>(kind==='text'?47:12))throw Error('Check '+k+' before arranging. Offset '+(t?Math.round(score(t)):'unknown'))
+   used.add(t.id);objs[k]=t
   }
-  const info = await board.getInfo()
-  if (await digest(info.id) !== '193d1dd84ede663a5c2c767bd01812e299fd8a12ba91cbcea9216a4b4f1ce242') return
-  const block = document.createElement('div')
-  block.innerHTML = '<label>Editable lesson</label><input type="file" accept=".json" style="max-width:100%"><button class="btn btn-ghost btn-full">Build editable lesson</button><p role="status" style="font-size:12px;margin:10px 0 18px;overflow-wrap:anywhere">Choose the file for the original foreground.</p>'
-  document.querySelector('#page-tools .scroll').prepend(block)
-  const action = block.querySelector('button')
-  const status = block.querySelector('p')
-  const esc = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')
-  action.onclick = async () => {
-    action.disabled = true
-    const created = [], boxes = new Map()
-    let finished = false, stage = 'Preparing'
-    try {
-      const file = block.querySelector('input').files[0]
-      if (!file || file.size > 5000000) throw Error('Choose the reviewed lesson JSON.')
-      const raw = await file.text()
-      if (await digest(raw) !== '223591cf1e3b2889a44185d579b16d298e938ef69dff58e70bffdd8307499608') throw Error('Unrecognised lesson file.')
-      const model = JSON.parse(raw)
-      if (info.id !== model.board) throw Error('Wrong board')
-      const originals = await board.get({type:'image'})
-      const old = (await Promise.all(originals.map(async image => await digest(String(image.id)) === 'be8683bf7a72f8fbd903d657cffcd33314f3bc281123ca428b5b65f9d1a96cf9' ? image : null))).find(Boolean)
-      if (!old) throw Error('The original foreground is no longer present.')
-      if (old.type!=='image' || !(old.width>0) || !(old.height>0) || Math.abs(old.width/old.height-4000/3830)>.01) throw Error('Check foreground size '+old.width+' × '+old.height)
-      const scale = old.width / 4000
-      const coords = o => ({x:old.x+(o.x+o.w/2-2000)*scale,y:old.y+(o.y+o.h/2-1915)*scale,width:o.w*scale})
-      const parts = model.objects
-      const track = item => {created.push(item);return item}
-      const each = async (list, fn) => {
-        for (const o of list) {
-          stage = o.id
-          status.textContent = 'Building '+(created.length+1)+' / '+(parts.length+model.links.length)
-          await fn(o)
-        }
-      }
-      await each(parts.filter(o=>o.fill), async o=>{
-        const shape = track(await board.createShape({...coords(o),width:Math.max(8,o.w*scale),height:Math.max(8,o.h*scale),shape:o.radius>=8?'round_rectangle':'rectangle',
-          style:{fillColor:o.fill,fillOpacity:o.h===1?0.33:1,borderColor:o.stroke||o.fill,borderOpacity:o.stroke?1:0,borderWidth:Math.max(1,Math.round((o.weight||1)*scale))}}))
-        boxes.set(o.id,shape)
-      })
-      stage='Connectors'
-      for (const [from,to,startSnapTo,endSnapTo] of model.links) {
-        track(await board.createConnector({start:{item:boxes.get(from).id,snapTo:startSnapTo},end:{item:boxes.get(to).id,snapTo:endSnapTo},shape:'straight',style:{strokeColor:'#80968e',strokeWidth:3,strokeStyle:'dashed',startStrokeCap:'none',endStrokeCap:'none'}}))
-      }
-      await each(parts.filter(o=>o.text),async o=>{
-        const pos=coords(o), width=Math.max(pos.width*1.13,40)
-        if (!o.center) pos.x+=(width-pos.width)/2
-        const content=esc(o.text)
-        track(await board.createText({...pos,width,content:o.bold?'<strong>'+content+'</strong>':content,
-          style:{fontFamily:o.serif?'times_new_roman':'arial',fontSize:Math.round(o.size*scale*.93),color:o.ink,textAlign:o.center?'center':'left'}}))
-      })
-      await each(parts.filter(o=>o.url),async o=>{
-        const image=track(await board.createImage({...coords(o),width:Math.max(8,o.w*scale),url:o.url,title:o.tex?'LaTeX equation':o.title}))
-        if (o.tex) {
-          await image.setMetadata('pp-latex',{latex:o.tex,colour:o.ink,lesson:true})
-          const check=await (await board.getById(image.id)).getMetadata('pp-latex')
-          if (check?.latex!==o.tex) throw Error('Missing equation source')
-        }
-      })
-      stage='Checking original'
-      const check=await board.getById(old.id)
-      if(check.title!==old.title||check.width!==old.width||check.x!==old.x||check.y!==old.y) throw Error('Original moved')
-      await board.remove(check)
-      finished=true
-      status.textContent='Converted '+created.length+' objects. Verified '+parts.filter(o=>o.tex).length+' equation sources.'
-    } catch(err) {
-      let remaining=0
-      for(const item of created.reverse()) try{await board.remove(item)}catch{remaining++}
-      status.textContent=stage+' · '+err.message+(remaining?' · Check '+remaining+' new items.':'')
-    } finally {action.disabled=finished}
+  const chat=all.find(t=>t.type==='text'&&!used.has(t.id)&&t.content.includes('share_link_id'))
+  if(!chat)throw Error('Cannot identify the original links.')
+  const old=all.filter(t=>t.type==='connector'&&used.has(t.start?.item)&&used.has(t.end?.item))
+  if(old.length!==5)throw Error('Expected five original connectors, found '+old.length)
+  state={ids:stops.map(k=>objs[k].id),date:objs.type0.id,mission:objs.bg6.id,chat:chat.id,example:objs.fig12.id,covers:{}}
+  const change=async(t,delta)=>{
+   const before={};for(const k of Object.keys(delta))before[k]=t[k]
+   changes.push(async()=>{Object.assign(t,before);await t.sync()})
+   Object.assign(t,delta);await t.sync()
   }
-})().catch(err=>console.warn('Lesson import unavailable',err.message))
-
+  const connect=async([from,to,src,dst])=>{
+   const c=await b.createConnector({start:{item:objs[from].id,snapTo:src},end:{item:objs[to].id,snapTo:dst},shape:'straight',style:{strokeStyle:'dashed',strokeWidth:3,strokeColor:'#80968e',startStrokeCap:'none',endStrokeCap:'none'}})
+   created.push(c)
+  }
+  try{
+   for(const [k,kind,x,y,w,X,Y,W,H,f,square,h] of spec){
+    if(!square&&X===x&&Y===y&&w===W&&H===h)continue
+    stage=k;say('Positioning '+(changes.length+1)+' · '+k)
+    const t=objs[k],d=pt(X,Y)
+    if(kind==='shape'){if(square)d.shape='rectangle';if(w!==W)d.width=W;if(h!==H)d.height=H}
+    if(kind==='image'&&w!==W)d.width=W
+    if(kind==='text'&&f!==1){
+      const size=t.style.fontSize
+      d.width=W
+      changes.push(async()=>{t.style.fontSize=size;await t.sync()})
+      t.style.fontSize=Math.round(size*f)
+    }
+    await change(t,d)
+   }
+   stage='Links';await change(chat,pt(2000,1395))
+   stage='Writing area'
+   created.push(await b.createShape({...pt(535,3210),width:890,height:388,shape:'rectangle',style:{fillColor:'#ffffff',fillOpacity:1,borderWidth:1,borderColor:'#d5dce2',borderOpacity:1}}))
+   stage='Cover';await protect(created)
+   stage='Path'
+   for(const pair of pairs.slice(1))await connect(pair)
+   const keep=old.find(c=>c.end.item===objs.starter.id)
+   if(!keep)throw Error('Opening connector missing')
+   stage='Saving';await store();done=true
+   for(const c of old)if(c.id!==keep.id)await b.remove(c)
+   walk();await go(0);say('Ready · 9 stops · 3 answers covered')
+  }catch(e){
+   let misses=0
+   if(!done){
+    say('Restoring original geometry…')
+    for(const t of created.reverse())try{await b.remove(t)}catch{misses++}
+    for(const undo of changes.reverse())try{await undo()}catch{misses++}
+   }
+   throw Error(stage+' · '+e.message+' · '+(done?'layout saved':misses+' restore errors'))
+  }
+ })
+})().catch(e=>console.warn('Teaching path',e.message))
 </script>
 </body>
 </html>
