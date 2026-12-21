@@ -4679,7 +4679,7 @@ window.addEventListener('load', init);
   const info = await board.getInfo()
   if (await digest(info.id) !== '193d1dd84ede663a5c2c767bd01812e299fd8a12ba91cbcea9216a4b4f1ce242') return
   const block = document.createElement('div')
-  block.innerHTML = '<label>Editable lesson</label><input type="file" accept=".json" style="max-width:100%"><button class="btn btn-ghost btn-full">Convert selected lesson</button><p role="status" style="font-size:12px;margin:10px 0 18px;overflow-wrap:anywhere">Select the lesson artwork, then choose its local file.</p>'
+  block.innerHTML = '<label>Editable lesson</label><input type="file" accept=".json" style="max-width:100%"><button class="btn btn-ghost btn-full">Convert lesson artwork</button><p role="status" style="font-size:12px;margin:10px 0 18px;overflow-wrap:anywhere">Choose the file for the original foreground.</p>'
   document.querySelector('#page-tools .scroll').prepend(block)
   const action = block.querySelector('button')
   const status = block.querySelector('p')
@@ -4694,9 +4694,11 @@ window.addEventListener('load', init);
       const raw = await file.text()
       if (await digest(raw) !== '223591cf1e3b2889a44185d579b16d298e938ef69dff58e70bffdd8307499608') throw Error('Unrecognised lesson file.')
       const model = JSON.parse(raw)
-      const sel = await board.getSelection()
-      const old = sel[0]
-      if (info.id !== model.board || sel.length !== 1 || old.type !== 'image' || !['12AO-L17.png','ink.png'].includes(old.title) || Math.abs(old.width/old.height-4000/3830)>.002) throw Error('Select just the original lesson image.')
+      if (info.id !== model.board) throw Error('Wrong board')
+      const originals = await board.get({type:'image'})
+      const old = (await Promise.all(originals.map(async image => await digest(String(image.id)) === 'be8683bf7a72f8fbd903d657cffcd33314f3bc281123ca428b5b65f9d1a96cf9' ? image : null))).find(Boolean)
+      if (!old) throw Error('The original foreground is no longer present.')
+      if (old.type!=='image' || !(old.width>0) || !(old.height>0) || Math.abs(old.width/old.height-4000/3830)>.01) throw Error('Check foreground size '+old.width+' × '+old.height)
       const scale = old.width / 4000
       const coords = o => ({x:old.x+(o.x+o.w/2-2000)*scale,y:old.y+(o.y+o.h/2-1915)*scale,width:o.w*scale})
       const parts = model.objects
