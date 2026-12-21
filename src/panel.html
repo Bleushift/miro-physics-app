@@ -4706,8 +4706,9 @@ window.addEventListener('load', init);
   for(const id of covers){const item=await get(id);if(item&&(await item.getMetadata('pp-reveal'))?.route)retire.push(item)}
   const links=all.filter(t=>t.type==='connector'&&old.ids.includes(t.start?.item)&&old.ids.includes(t.end?.item))
   const pad=all.find(t=>t.type==='shape'&&Math.abs(t.width-890)<2&&Math.abs(t.height-388)<2&&Math.abs(t.x-pt(535,3210).x)<5)
-  if(!pad||links.length!==7)throw Error('Check page geometry '+links.length+' / '+!!pad)
-  retire.push(...links,pad)
+  if(links.length!==7)throw Error('Check page geometry '+links.length+' / '+!!pad)
+  retire.push(...links)
+  if(pad&&!used.has(pad.id)&&Math.abs(pad.y-pt(535,3210).y)<5)retire.push(pad)
   const moved=[],created=[]
   try{
    for(const [item,dest]of move){
@@ -4775,7 +4776,7 @@ window.addEventListener('load', init);
   await follow()
  }catch(e){say(e.message);button.disabled=false;button.textContent='Retry';button.onclick=start}}
  if(record?.ids&&!record.pending?.length)await start()
- else{button.textContent='Use open canvas';button.disabled=false;button.onclick=start;say('Ready to update this board')}
+ else{button.textContent='Apply open canvas';button.disabled=false;button.onclick=start;say('Ready to update this board')}
 })().catch(e=>console.warn('Follow',e.message))
 </script>
 </body>
