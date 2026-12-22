@@ -361,6 +361,12 @@
       margin-top: 6px;
     }
 
+    /* ── Copy lesson links ─────────────────────── */
+    .lesson-links { padding: 8px 12px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .lesson-links .row { margin: 0; align-items: center; }
+    .lesson-links [role="status"] { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+    .lesson-links textarea { margin-top: 6px; font-size: 11px; }
+
     /* ── Status toast ──────────────────────────── */
     #toast {
       position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
@@ -716,6 +722,15 @@
   <div class="tab" data-tab="tools">Tools</div>
   <a class="follow-link" href="./follow.html" title="Sync Orbit teaching notes with your Miro view">Follow</a>
   <button class="theme-toggle" id="theme-toggle" title="Toggle light/dark theme">🌙</button>
+</div>
+
+<!-- Copy lesson links: board link + Orbit Live link, ready to paste into Zoom chat -->
+<div class="lesson-links">
+  <div class="row">
+    <button class="btn btn-primary" id="copy-links" title="Copy the Miro board link and the Orbit Live link for Zoom chat">Copy lesson links</button>
+    <span id="copy-links-status" role="status"></span>
+  </div>
+  <textarea id="copy-links-text" readonly hidden rows="5" aria-label="Lesson links"></textarea>
 </div>
 
 <!-- ══════════════════════════════════════════════
@@ -4780,5 +4795,21 @@ window.addEventListener('load', init);
 })().catch(e=>console.warn('Follow',e.message))
 </script>
 <script type="module" src="follow-click.js"></script>
+<script type="module">
+import { lessonLinks, copyText } from './lesson-links.js';
+const button = document.getElementById('copy-links'), status = document.getElementById('copy-links-status'), area = document.getElementById('copy-links-text');
+const read = () => lessonLinks(miro.board);
+let links = read();   // read before the click, so the copy happens straight away inside the click
+links.catch(() => {});
+button.onclick = async () => {
+  try {
+    const { text, orbit } = await links.catch(read);
+    const ok = await copyText(text, area);
+    status.textContent = (ok ? 'Copied' : 'Copy was blocked: press Cmd+C to copy the text below') + (orbit ? '' : '. No Orbit Live link on this board');
+  } catch (e) { status.textContent = 'Could not read the board: ' + (e.message || e); }
+  links = read(); links.catch(() => {});   // the board may have changed by the next click
+};
+if (new URLSearchParams(location.search).has('copy')) { button.focus(); status.textContent = 'Press to copy'; }   // opened from the board action
+</script>
 </body>
 </html>
