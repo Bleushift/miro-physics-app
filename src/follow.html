@@ -34,6 +34,12 @@
     <div class="muted" id="detail"></div>
   </div>
 
+  <div class="card">
+    <b>Click a card</b>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="clicks" style="width:auto"> Send my clicks to the teacher notes</label>
+    <div class="muted" id="clicks-st">Click any card on the board and the notes jump to that card. Stays on for this device, with this panel open or closed.</div>
+  </div>
+
   <div class="card" id="marks-card">
     <b>Mark islands</b>
     <div class="muted" id="marks-why"></div>
@@ -49,8 +55,12 @@
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.98.0/+esm';
 import { islandsFromFrames, pickIsland, settler } from './follow-core.js';
+import { clicksOn, setClicks } from './follow-click.js';
 
 const $ = (id) => document.getElementById(id);
+$('clicks').checked = clicksOn();
+$('clicks').onchange = () => setClicks($('clicks').checked);
+window.addEventListener('pp-follow-click', (e) => { $('clicks-st').textContent = e.detail; });
 const POLL_MS = 500, SETTLE_MS = 800, FRAMES_MS = 10000;
 
 
