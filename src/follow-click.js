@@ -1,9 +1,9 @@
 // Click to card: when you select something on the board, its ids go to the Orbit teacher notes,
 // which jump to the matching card. Same channel as Follow Miro (miro-follow:<board id>); nothing is
-// stored and nothing is written to the board. Off until switched on in the Follow tab (per device),
-// so nobody else's clicks move the notes.
+// stored and nothing is written to the board. On by default, so it runs whenever the board is open;
+// the Follow tab has the switch to turn it off on a device.
 const KEY = 'pp-follow-clicks';
-export const clicksOn = () => localStorage.getItem(KEY) === 'on';
+export const clicksOn = () => localStorage.getItem(KEY) !== 'off';
 export const setClicks = (on) => localStorage.setItem(KEY, on ? 'on' : 'off');
 
 /** Ids of the selected items and their groups: the notes look up whichever one they know. */
